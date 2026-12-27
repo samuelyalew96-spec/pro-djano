@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>NetMind AI | Conversational Network Operations</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #e2e8f0; margin: 0; padding: 20px; }
+    .container { max-width: 960px; margin: 0 auto; }
+    header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #334155; padding-bottom: 15px; margin-bottom: 20px; }
+    h1 { margin: 0; color: #38bdf8; font-size: 1.5rem; }
+    .badge { background: #065f46; color: #6ee7b7; padding: 4px 12px; border-radius: 999px; font-size: 0.8rem; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 20px; margin-bottom: 20px; }
+    label { display: block; margin-bottom: 6px; font-weight: 600; color: #94a3b8; }
+    select, textarea, button { width: 100%; padding: 10px; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #f8fafc; font-size: 1rem; box-sizing: border-box; }
+    button { background: #0284c7; border: none; font-weight: 600; cursor: pointer; margin-top: 12px; }
+    pre { background: #020617; padding: 15px; border-radius: 6px; overflow-x: auto; color: #4ade80; }
+    .blocked { color: #f87171; font-weight: bold; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <header><h1>NetMind AI Console</h1><span class="badge">Phase 1: Read-Only Guardrails Active</span></header>
+  <div class="card">
+    <label for="device">Target Network Device</label>
+    <select id="device">
+      {% for d in devices %}
+        <option value="{{ d.id }}">{{ d.hostname }} ({{ d.ip_address }} - {{ d.get_vendor_display }})</option>
+      {% empty %}
+        <option value="">No devices configured (Add devices in /admin/)</option>
+      {% endfor %}
+    </select><br><br>
+    <label for="prompt">Diagnostic Query</label>
+    <textarea id="prompt" rows="3" placeholder="e.g., Check interface status and IP addresses"></textarea>
+    <button onclick="sendQuery()">Run NetMind Diagnostic</button>
+  </div>
+  <div class="card" id="output-card" style="display:none;">
+    <h3>Diagnostic Result</h3>
+    <p><strong>Generated CLI:</strong> <code id="gen-cmd"></code></p>
+    <p id="ai-summary"></p>
+    <pre id="raw-output"></pre>
+  </div>
+</div>
+<script>
+async function sendQuery() {
+  const deviceId = document.getElementById('device').value;
+  const prompt = document.getElementById('prompt').value;
+  document.getElementById('output-card').style.display = 'block';
+  document.getElementById('gen-cmd').textContent = 'Processing...';
+  const res = await fetch('/api/query/', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}' },
+    body: JSON.stringify({ device_id: deviceId, prompt: prompt })
+  });
+  const data = await res.json();
+  document.getElementById('gen-cmd').textContent = data.command || 'N/A';
+  if (data.status === 'BLOCKED') {
+    document.getElementById('ai-summary').innerHTML = '<span class="blocked">BLOCKED:</span> ' + data.reason;
+    document.getElementById('raw-output').textContent = '';
+  } else if (data.status === 'SUCCESS') {
+    document.getElementById('ai-summary').textContent = data.summary;
+    document.getElementById('raw-output').textContent = data.raw_output;
+  } else {
+    document.getElementById('ai-summary').innerHTML = '<span class="blocked">ERROR:</span> ' + data.error;
+  }
+}
+</script>
+</body>
+</html>
