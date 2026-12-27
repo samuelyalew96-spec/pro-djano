@@ -1,9 +1,15 @@
 import re
+
 class CommandGuardrails:
     ALLOWED_PREFIXES = ('show ', 'display ', 'ping ', 'traceroute ')
-    FORBIDDEN = ['reload','reboot','shutdown','erase','delete','format','write','copy','configure','conf t','system-view','interface','no ','clear ','debug','crypto','username','enable secret','ip route','router ']
-    DANGEROUS = [';', '&&', '||', chr(96), '$(', '>', '<', '
-', '']
+    FORBIDDEN = [
+        'reload', 'reboot', 'shutdown', 'erase', 'delete', 'format',
+        'write', 'copy', 'configure', 'conf t', 'system-view',
+        'no ', 'clear ', 'debug', 'crypto', 'username',
+        'enable secret', 'ip route', 'router '
+    ]
+    DANGEROUS = [';', '&&', '||', '`', '$(', '>', '<', '\n', '\r']
+
     @classmethod
     def validate(cls, cmd):
         if not cmd or not isinstance(cmd, str):
