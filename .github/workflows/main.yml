@@ -1,0 +1,24 @@
+name: NetMind AI Phase 1 Tests
+
+on: [push, pull_request]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+      - name: Run Django Unit Tests
+        env:
+          DJANGO_SECRET_KEY: test-secret-key-2026
+          FIELD_KEY: dGVzdC1mZXJuZXQta2V5LTIwMjYtMzItYnl0ZXMtbG9uZz0=
+          GEMINI_API_KEY: dummy-key-for-unit-tests
+          GEMINI_MODEL: gemini-2.5-flash
+        run: |
+          python manage.py test
