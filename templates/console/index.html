@@ -19,7 +19,14 @@
 </head>
 <body>
 <div class="container">
-  <header><h1>NetMind AI Console</h1><span class="badge">Phase 1: Read-Only Guardrails Active</span></header>
+  <header>
+    <h1>NetMind AI Console</h1>
+    <div>
+      <span class="badge">Phase 1: Read-Only Guardrails Active</span>
+      <a href="/admin/inventory/device/" style="color:#38bdf8;margin-left:12px;">Device Inventory</a>
+      <a href="/logout/" style="color:#94a3b8;margin-left:12px;">Logout</a>
+    </div>
+  </header>
   <div class="card">
     <label for="device">Target Network Device</label>
     <select id="device">
@@ -39,29 +46,78 @@
     <p id="ai-summary"></p>
     <pre id="raw-output"></pre>
   </div>
+  <div class="card">
+    <h3>Audit Logs</h3>
+    <table style="width:100%;border-collapse:collapse;">
+      <thead><tr><th>Time</th><th>User</th><th>Device</th><th>Status</th><th>Command</th></tr></thead>
+      <tbody>
+      {% for log in recent_logs %}
+        <tr>
+          <td>{{ log.timestamp|date:"Y-m-d H:i:s" }}</td>
+          <td>{{ log.user|default:"-" }}</td>
+          <td>{{ log.device.hostname }}</td>
+          <td>{{ log.status }}</td>
+          <td>
+            <code>{{ log.generated_command }}</code>
+            {% if log.status == "pending" or log.status == "PENDING_APPROVAL" or log.status == "PENDING" %}
+              <button type="button" style="width:auto;display:inline-block;padding:4px 8px;margin:4px 0 0 8px;" onclick="reviewCommand({{ log.id }}, 'approve')">Approve</button>
+              <button type="button" style="width:auto;display:inline-block;padding:4px 8px;margin:4px 0 0 4px;background:#b91c1c;" onclick="reviewCommand({{ log.id }}, 'reject')">Reject</button>
+            {% endif %}
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="5">No audit events yet.</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
 </div>
+<form id="csrf-form" style="display:none;">{% csrf_token %}</form>
 <script>
+function getCookie(name) {
+  const match = document.cookie.split('; ').find(row => row.startsWith(name + '='));
+  return match ? decodeURIComponent(match.split('=')[1]) : '';
+}
 async function sendQuery() {
   const deviceId = document.getElementById('device').value;
   const prompt = document.getElementById('prompt').value;
   document.getElementById('output-card').style.display = 'block';
   document.getElementById('gen-cmd').textContent = 'Processing...';
-  const res = await fetch('/api/query/', {
+  const res = await fetch(`/devices/${deviceId}/ask/`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token }}' },
+    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
     body: JSON.stringify({ device_id: deviceId, prompt: prompt })
   });
   const data = await res.json();
-  document.getElementById('gen-cmd').textContent = data.command || 'N/A';
-  if (data.status === 'BLOCKED') {
+  const commands = data.commands || (data.command ? [data.command] : []);
+  document.getElementById('gen-cmd').textContent = commands.join('\n') || 'N/A';
+  if (data.status === 'blocked') {
     document.getElementById('ai-summary').innerHTML = '<span class="blocked">BLOCKED:</span> ' + data.reason;
     document.getElementById('raw-output').textContent = '';
-  } else if (data.status === 'SUCCESS') {
-    document.getElementById('ai-summary').textContent = data.summary;
-    document.getElementById('raw-output').textContent = data.raw_output;
+  } else if (data.status === 'pending') {
+    document.getElementById('ai-summary').innerHTML =
+      '<span>CONFIGURATION:</span> ' + data.reason +
+      ' <button type="button" style="width:auto;display:inline-block;padding:6px 10px;margin-left:8px;" onclick="reviewCommand(' + data.id + ', \'approve\')">Approve</button>' +
+      ' <button type="button" style="width:auto;display:inline-block;padding:6px 10px;margin-left:4px;background:#b91c1c;" onclick="reviewCommand(' + data.id + ', \'reject\')">Reject</button>';
+    document.getElementById('raw-output').textContent = '';
+  } else if (data.status === 'success') {
+    document.getElementById('ai-summary').textContent = data.output;
+    document.getElementById('raw-output').textContent = data.output;
   } else {
     document.getElementById('ai-summary').innerHTML = '<span class="blocked">ERROR:</span> ' + data.error;
   }
+}
+async function reviewCommand(logId, action) {
+  const res = await fetch(`/logs/${logId}/${action}/`, {
+    method: 'POST',
+    headers: { 'X-CSRFToken': getCookie('csrftoken') }
+  });
+  if (!res.ok) {
+    const data = await res.json();
+    alert(data.error || 'Review action failed.');
+    return;
+  }
+  window.location.reload();
 }
 </script>
 </body>

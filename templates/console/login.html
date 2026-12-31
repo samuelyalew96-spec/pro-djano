@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Login | NetMind AI</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background:#0f172a; color:#e2e8f0; display:grid; place-items:center; min-height:100vh; margin:0; }
+    form { width:320px; background:#1e293b; border:1px solid #334155; border-radius:8px; padding:24px; }
+    input { width:100%; box-sizing:border-box; margin:6px 0 14px; padding:10px; }
+    button { width:100%; padding:10px; background:#0284c7; color:white; border:0; border-radius:6px; font-weight:bold; }
+  </style>
+</head>
+<body>
+  <form method="post">
+    {% csrf_token %}
+    <h1>NetMind AI</h1>
+    {{ form.as_p }}
+    {% if form.errors %}<p style="color:#f87171;">Invalid username or password.</p>{% endif %}
+    <button type="submit">Login</button>
+  </form>
+</body>
+</html>

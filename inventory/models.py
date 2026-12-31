@@ -1,59 +1,186 @@
 import os
-from django.db import models
-from django.contrib.auth.models import User
 from cryptography.fernet import Fernet
+from django.conf import settings
+from django.contrib.auth.models import AbstractUser
+from django.db import models
+from django.core.exceptions import ImproperlyConfigured
+
 
 def get_cipher():
-    key = os.environ.get('DEVICE_ENCRYPTION_KEY')
+    key = os.environ.get('FIELD_KEY') or os.environ.get('DEVICE_ENCRYPTION_KEY')
     if not key:
-        key = Fernet.generate_key().decode()
-        os.environ['DEVICE_ENCRYPTION_KEY'] = key
+        raise ImproperlyConfigured('FIELD_KEY is not configured')
     return Fernet(key.encode() if isinstance(key, str) else key)
 
+
+_fernet = get_cipher
+
+
+class User(AbstractUser):
+    class Role(models.TextChoices):
+        ADMIN = 'admin'
+        ENGINEER = 'engineer'
+        VIEWER = 'viewer'
+        ENDUSER = 'enduser'
+
+    role = models.CharField(max_length=10, choices=Role.choices, default=Role.VIEWER)
+
+    @property
+    def can_operate(self):
+        return self.role in (self.Role.ADMIN, self.Role.ENGINEER)
+
+
 class Device(models.Model):
-    VENDOR_CHOICES = [('cisco_ios','Cisco IOS'),('huawei','Huawei VRP'),('mikrotik_routeros','MikroTik'),('linux','Linux')]
-    hostname = models.CharField(max_length=100, unique=True)
-    ip_address = models.GenericIPAddressField(unique=True)
-    vendor = models.CharField(max_length=30, choices=VENDOR_CHOICES, default='cisco_ios')
-    port = models.PositiveIntegerField(default=22)
+    VENDOR_CHOICES = [
+        ('cisco_ios', 'Cisco IOS'),
+        ('huawei', 'Huawei VRP'),
+        ('mikrotik_routeros', 'MikroTik'),
+        ('linux', 'Linux'),
+    ]
+    name = models.CharField(max_length=100, unique=True)
+    host = models.GenericIPAddressField(unique=True)
+    device_type = models.CharField(max_length=30, choices=VENDOR_CHOICES, default='cisco_ios')
     username = models.CharField(max_length=100)
-    encrypted_password = models.BinaryField()
-    encrypted_secret = models.BinaryField(null=True, blank=True)
+    password_enc = models.TextField()
+    secret_enc = models.TextField(blank=True)
+    protected_interfaces = models.JSONField(default=list, blank=True)
+    port = models.PositiveIntegerField(default=22)
     site_location = models.CharField(max_length=150, blank=True)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     def set_password(self, raw):
-        self.encrypted_password = get_cipher().encrypt(raw.encode())
+        self.password_enc = get_cipher().encrypt(raw.encode()).decode()
 
     def get_password(self):
-        return get_cipher().decrypt(bytes(self.encrypted_password)).decode()
+        return get_cipher().decrypt(self.password_enc.encode()).decode()
 
     def set_secret(self, raw):
-        if raw:
-            self.encrypted_secret = get_cipher().encrypt(raw.encode())
+        self.secret_enc = get_cipher().encrypt(raw.encode()).decode() if raw else ''
 
     def get_secret(self):
-        return get_cipher().decrypt(bytes(self.encrypted_secret)).decode() if self.encrypted_secret else ''
+        return get_cipher().decrypt(self.secret_enc.encode()).decode() if self.secret_enc else ''
+
+    @property
+    def hostname(self):
+        return self.name
+
+    @hostname.setter
+    def hostname(self, value):
+        self.name = value
+
+    @property
+    def ip_address(self):
+        return self.host
+
+    @ip_address.setter
+    def ip_address(self, value):
+        self.host = value
+
+    @property
+    def vendor(self):
+        return self.device_type
+
+    @vendor.setter
+    def vendor(self, value):
+        self.device_type = value
 
     def __str__(self):
-        return f'{self.hostname} ({self.ip_address})'
+        return f'{self.name} ({self.host})'
 
-class CommandAuditLog(models.Model):
-    STATUS_CHOICES = [('SUCCESS','Success'),('BLOCKED','Blocked by Guardrails'),('FAILED','Execution Failed')]
-    user = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True)
-    device = models.ForeignKey(Device, on_delete=models.CASCADE, related_name='audit_logs')
-    natural_language_prompt = models.TextField()
-    generated_command = models.CharField(max_length=255)
-    status = models.CharField(max_length=20, choices=STATUS_CHOICES)
-    raw_output = models.TextField(blank=True)
-    ai_explanation = models.TextField(blank=True)
-    execution_time_ms = models.PositiveIntegerField(default=0)
-    timestamp = models.DateTimeField(auto_now_add=True)
+    def __init__(self, *args, **kwargs):
+        if 'hostname' in kwargs:
+            kwargs['name'] = kwargs.pop('hostname')
+        if 'ip_address' in kwargs:
+            kwargs['host'] = kwargs.pop('ip_address')
+        if 'vendor' in kwargs:
+            kwargs['device_type'] = kwargs.pop('vendor')
+        super().__init__(*args, **kwargs)
+
+
+class CommandLog(models.Model):
+    RISK_CHOICES = [('read', 'Read'), ('config', 'Configuration'), ('blocked', 'Blocked')]
+    STATUS_CHOICES = [
+        ('pending', 'Pending'),
+        ('running', 'Running'),
+        ('success', 'Success'),
+        ('failed', 'Failed'),
+        ('blocked', 'Blocked'),
+        ('rejected', 'Rejected'),
+        ('PENDING_APPROVAL', 'Pending Approval'),
+        ('APPROVED', 'Approved'),
+        ('REJECTED', 'Rejected'),
+    ]
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+                             related_name='requests')
+    device = models.ForeignKey(Device, on_delete=models.PROTECT, related_name='audit_logs')
+    prompt = models.TextField()
+    commands = models.JSONField(default=list)
+    risk = models.CharField(max_length=10, choices=RISK_CHOICES)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending')
+    output = models.TextField(blank=True)
+    approved_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
+        related_name='approvals')
+    created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
-        ordering = ['-timestamp']
+        ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['device', 'created_at']),
+            models.Index(fields=['user', 'created_at']),
+            models.Index(fields=['status']),
+        ]
 
     def __str__(self):
-        return f'[{self.status}] {self.device.hostname}: {self.generated_command}'
+        command = ', '.join(self.commands) if isinstance(self.commands, list) else str(self.commands)
+        return f'[{self.status}] {self.device.name}: {command}'
+
+    def __init__(self, *args, **kwargs):
+        if 'natural_language_prompt' in kwargs:
+            kwargs['prompt'] = kwargs.pop('natural_language_prompt')
+        if 'generated_command' in kwargs:
+            kwargs['commands'] = [kwargs.pop('generated_command')]
+        if 'raw_output' in kwargs:
+            kwargs['output'] = kwargs.pop('raw_output')
+        super().__init__(*args, **kwargs)
+
+    @property
+    def natural_language_prompt(self):
+        return self.prompt
+
+    @natural_language_prompt.setter
+    def natural_language_prompt(self, value):
+        self.prompt = value
+
+    @property
+    def generated_command(self):
+        return self.commands[0] if isinstance(self.commands, list) and self.commands else ''
+
+    @generated_command.setter
+    def generated_command(self, value):
+        self.commands = [value]
+
+    @property
+    def raw_output(self):
+        return self.output
+
+    @raw_output.setter
+    def raw_output(self, value):
+        self.output = value
+
+    @property
+    def ai_explanation(self):
+        return ''
+
+    @property
+    def timestamp(self):
+        return self.created_at
+
+    @property
+    def execution_time_ms(self):
+        return 0
+
+
+CommandAuditLog = CommandLog
