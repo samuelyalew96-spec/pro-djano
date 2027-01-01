@@ -1,0 +1,15 @@
+<!doctype html>
+<html>
+<head><title>NetMind AI Tickets</title></head>
+<body>
+<h1>Support Tickets</h1>
+<a href="/tickets/new/">Submit ticket</a>
+<ul>
+{% for ticket in tickets %}
+  <li><a href="/tickets/{{ ticket.id }}/">#{{ ticket.id }} - {{ ticket.status }}</a>: {{ ticket.description }}</li>
+{% empty %}
+  <li>No tickets.</li>
+{% endfor %}
+</ul>
+</body>
+</html>

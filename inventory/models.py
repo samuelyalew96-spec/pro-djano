@@ -36,6 +36,8 @@ class Device(models.Model):
         ('huawei', 'Huawei VRP'),
         ('mikrotik_routeros', 'MikroTik'),
         ('linux', 'Linux'),
+        ('docker', 'Docker'),
+        ('aws', 'Amazon Web Services'),
     ]
     name = models.CharField(max_length=100, unique=True)
     host = models.GenericIPAddressField(unique=True)

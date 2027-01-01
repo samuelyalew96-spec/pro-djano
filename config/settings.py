@@ -31,6 +31,9 @@ INSTALLED_APPS = [
     'network',
     'guardrails',
     'inventory',
+    'monitoring',
+    'adapters',
+    'helpdesk',
 ]
 
 AUTH_USER_MODEL = 'inventory.User'
@@ -111,6 +114,9 @@ USE_TZ = True
 # https://djangoproject.com
 
 STATIC_URL = 'static/'
+
+CELERY_BROKER_URL = os.getenv('REDIS_URL', 'redis://127.0.0.1:6379/0')
+CELERY_RESULT_BACKEND = CELERY_BROKER_URL
 
 
 # Email
